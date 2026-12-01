@@ -11,9 +11,12 @@ using unif_ellipse_2d::Deposit;
 using unif_ellipse_2d::EllipseStack;
 
 SpaceChargeCalcUnifEllipse2p5D::SpaceChargeCalcUnifEllipse2p5D(int nEllipses, int nSlices)
-    : CppPyWrapper(NULL), slicing(nSlices), stack(nEllipses), lineDensity(nSlices, 0.) {}
+    : CppPyWrapper(NULL), slicing(nSlices), stack(nEllipses), lineDensity(nSlices, 0.)
+{
+}
 
-void SpaceChargeCalcUnifEllipse2p5D::bunchAnalysis(Bunch* bunch) {
+void SpaceChargeCalcUnifEllipse2p5D::bunchAnalysis(Bunch* bunch)
+{
     stack.clear();
     std::fill(lineDensity.begin(), lineDensity.end(), 0.);
     slicing.setLimits(0., 0.);
@@ -57,13 +60,15 @@ void SpaceChargeCalcUnifEllipse2p5D::bunchAnalysis(Bunch* bunch) {
     stack.scaleCharge(1. / totals[0]);
 }
 
-double SpaceChargeCalcUnifEllipse2p5D::getLineDensity(double z) const {
+double SpaceChargeCalcUnifEllipse2p5D::getLineDensity(double z) const
+{
     const Deposit d = slicing.deposit(z);
     return d.frac[0] * lineDensity[d.slice[0]] + d.frac[1] * lineDensity[d.slice[1]];
 }
 
 void SpaceChargeCalcUnifEllipse2p5D::calculateField(double x, double y, double z, double& ex,
-                                                    double& ey) const {
+                                                    double& ey) const
+{
     ex = ey = 0.;
     const double density = getLineDensity(z);
     if (density == 0.)
@@ -73,7 +78,8 @@ void SpaceChargeCalcUnifEllipse2p5D::calculateField(double x, double y, double z
     ey *= density;
 }
 
-void SpaceChargeCalcUnifEllipse2p5D::trackBunch(Bunch* bunch, double length) {
+void SpaceChargeCalcUnifEllipse2p5D::trackBunch(Bunch* bunch, double length)
+{
     if (!std::isfinite(length))
         throw std::invalid_argument("length must be finite");
     const double beta = bunch->getSyncPart()->getBeta();
@@ -93,21 +99,25 @@ void SpaceChargeCalcUnifEllipse2p5D::trackBunch(Bunch* bunch, double length) {
     }
 }
 
-int SpaceChargeCalcUnifEllipse2p5D::getNEllipses() const {
+int SpaceChargeCalcUnifEllipse2p5D::getNEllipses() const
+{
     return static_cast<int>(stack.shells.size());
 }
 
-int SpaceChargeCalcUnifEllipse2p5D::getNSlices() const {
+int SpaceChargeCalcUnifEllipse2p5D::getNSlices() const
+{
     return slicing.nSlices;
 }
 
-void SpaceChargeCalcUnifEllipse2p5D::getZLimits(double& zMin, double& zMax) const {
+void SpaceChargeCalcUnifEllipse2p5D::getZLimits(double& zMin, double& zMax) const
+{
     zMin = slicing.zMin;
     zMax = slicing.zMax;
 }
 
 void SpaceChargeCalcUnifEllipse2p5D::getEllipseParameters(int index, double& a, double& b,
-                                                          double& fraction) const {
+                                                          double& fraction) const
+{
     if (index < 0 || index >= getNEllipses())
         throw std::out_of_range("ellipse index out of range");
     a = stack.shells[index].a;
@@ -115,11 +125,13 @@ void SpaceChargeCalcUnifEllipse2p5D::getEllipseParameters(int index, double& a, 
     fraction = stack.shells[index].q;
 }
 
-void SpaceChargeCalcUnifEllipse2p5D::getCenter(double& x, double& y) const {
+void SpaceChargeCalcUnifEllipse2p5D::getCenter(double& x, double& y) const
+{
     x = stack.xCenter;
     y = stack.yCenter;
 }
 
-double SpaceChargeCalcUnifEllipse2p5D::getAngle() const {
+double SpaceChargeCalcUnifEllipse2p5D::getAngle() const
+{
     return stack.angle;
 }

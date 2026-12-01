@@ -9,9 +9,12 @@
 using unif_ellipse_2d::EllipseStack;
 
 SpaceChargeCalcUnifEllipse2D::SpaceChargeCalcUnifEllipse2D(int nEllipses)
-    : CppPyWrapper(NULL), stack(nEllipses) {}
+    : CppPyWrapper(NULL), stack(nEllipses)
+{
+}
 
-void SpaceChargeCalcUnifEllipse2D::bunchAnalysis(Bunch* bunch) {
+void SpaceChargeCalcUnifEllipse2D::bunchAnalysis(Bunch* bunch)
+{
     stack.clear();
     const unif_ellipse_2d::SourceSummary summary = unif_ellipse_2d::summarizeSources(bunch);
     if (summary.total == 0.)
@@ -38,11 +41,13 @@ void SpaceChargeCalcUnifEllipse2D::bunchAnalysis(Bunch* bunch) {
     stack.scaleCharge(1. / bunchLength);
 }
 
-void SpaceChargeCalcUnifEllipse2D::calculateField(double x, double y, double& ex, double& ey) const {
+void SpaceChargeCalcUnifEllipse2D::calculateField(double x, double y, double& ex, double& ey) const
+{
     stack.calculateField(x, y, ex, ey);
 }
 
-void SpaceChargeCalcUnifEllipse2D::trackBunch(Bunch* bunch, double length) {
+void SpaceChargeCalcUnifEllipse2D::trackBunch(Bunch* bunch, double length)
+{
     if (!std::isfinite(length))
         throw std::invalid_argument("length must be finite");
     const double beta = bunch->getSyncPart()->getBeta();
@@ -62,11 +67,14 @@ void SpaceChargeCalcUnifEllipse2D::trackBunch(Bunch* bunch, double length) {
     }
 }
 
-int SpaceChargeCalcUnifEllipse2D::getNEllipses() const {
+int SpaceChargeCalcUnifEllipse2D::getNEllipses() const
+{
     return static_cast<int>(stack.shells.size());
 }
 
-void SpaceChargeCalcUnifEllipse2D::getEllipseParameters(int index, double& a, double& b, double& q) const {
+void SpaceChargeCalcUnifEllipse2D::getEllipseParameters(int index, double& a, double& b,
+                                                        double& q) const
+{
     if (index < 0 || index >= getNEllipses())
         throw std::out_of_range("ellipse index out of range");
     a = stack.shells[index].a;
@@ -74,11 +82,13 @@ void SpaceChargeCalcUnifEllipse2D::getEllipseParameters(int index, double& a, do
     q = stack.shells[index].q;
 }
 
-void SpaceChargeCalcUnifEllipse2D::getCenter(double& x, double& y) const {
+void SpaceChargeCalcUnifEllipse2D::getCenter(double& x, double& y) const
+{
     x = stack.xCenter;
     y = stack.yCenter;
 }
 
-double SpaceChargeCalcUnifEllipse2D::getAngle() const {
+double SpaceChargeCalcUnifEllipse2D::getAngle() const
+{
     return stack.angle;
 }
