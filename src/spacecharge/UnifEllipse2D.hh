@@ -2,8 +2,7 @@
 #define SC_UNIF_ELLIPSE_2D_HH
 
 // Shared pieces of the free-space uniform-ellipse transverse solvers:
-// SpaceChargeCalcUnifEllipse2D, SpaceChargeCalcUnifEllipse2p5D and
-// SpaceChargeCalcUnifEllipse2DSliceBySlice.
+// SpaceChargeCalcUnifEllipse2p5D and SpaceChargeCalcUnifEllipse2DSliceBySlice.
 //
 // A source is approximated by nested, concentric, coaligned uniform ellipses
 // whose axes follow the second moments of the transverse positions. The field
@@ -59,21 +58,38 @@ struct Deposit
     double frac[2];
 };
 
-/** Uniform slices over [zMin, zMax] with cloud-in-cell weights to the two
-    nearest slice centers. Particles in the outer half slices belong only to
-    the end slice, so no charge wraps from head to tail. Positions outside
-    [zMin, zMax] have zero weight. */
+struct SourceSummary;
+
+/** Longitudinal slices of the charged particles.
+
+    With several slices: uniform slices over [zMin, zMax] with cloud-in-cell
+    weights to the two nearest slice centers. Particles in the outer half
+    slices belong only to the end slice, so no charge wraps from head to tail.
+    Positions outside [zMin, zMax] have zero weight. binLength = dz.
+
+    With one slice: a longitudinally uniform beam of the rms-equivalent
+    length binLength = sqrt(12)*rms(z), applied at every z. This is the
+    classic 2D model, and is insensitive to outliers in z. */
 class Slicing
 {
 public:
     explicit Slicing(int nSlices = 1);
-    void setLimits(double zMin, double zMax);
+
+    /** Collective. Sets the slices for the charged particles; throws
+        std::invalid_argument on all ranks if the bunch has no length. */
+    void analyze(Bunch* bunch, const SourceSummary& summary);
+
+    /** Forgets the bunch: every deposit becomes zero. */
+    void reset();
+
     Deposit deposit(double z) const;
     double getSliceZ(int index) const;
     int nSlices;
     double zMin;
     double zMax;
     double dz;
+    // Length dividing a slice's macro-size to give its line density.
+    double binLength;
 };
 
 /** Properties of the charged particles needed before slicing. */

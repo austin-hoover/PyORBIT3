@@ -19,13 +19,11 @@ void SpaceChargeCalcUnifEllipse2p5D::bunchAnalysis(Bunch* bunch)
 {
     stack.clear();
     std::fill(lineDensity.begin(), lineDensity.end(), 0.);
-    slicing.setLimits(0., 0.);
+    slicing.reset();
     const unif_ellipse_2d::SourceSummary summary = unif_ellipse_2d::summarizeSources(bunch);
     if (summary.total == 0.)
         return;
-    if (!(summary.zMax > summary.zMin))
-        throw std::invalid_argument("the longitudinal extent of the bunch must be positive");
-    slicing.setLimits(summary.zMin, summary.zMax);
+    slicing.analyze(bunch, summary);
 
     const int ns = slicing.nSlices;
     const unif_ellipse_2d::Weights weight(bunch);
@@ -42,7 +40,7 @@ void SpaceChargeCalcUnifEllipse2p5D::bunchAnalysis(Bunch* bunch)
     ORBIT_MPI_Allreduce(local.data(), lineDensity.data(), ns, MPI_DOUBLE, MPI_SUM,
                         bunch->getMPI_Comm_Local()->comm);
     for (int k = 0; k < ns; ++k)
-        lineDensity[k] /= slicing.dz;
+        lineDensity[k] /= slicing.binLength;
 
     std::vector<EllipseStack> stacks(1, stack);
     std::vector<double> totals;
@@ -53,7 +51,7 @@ void SpaceChargeCalcUnifEllipse2p5D::bunchAnalysis(Bunch* bunch)
     catch (...)
     {
         std::fill(lineDensity.begin(), lineDensity.end(), 0.);
-        slicing.setLimits(0., 0.);
+        slicing.reset();
         throw;
     }
     stack = stacks[0];

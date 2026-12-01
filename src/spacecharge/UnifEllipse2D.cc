@@ -82,12 +82,42 @@ void EllipseStack::calculateField(double x, double y, double& ex, double& ey) co
 }
 
 Slicing::Slicing(int n)
-    : nSlices(positiveCount(n, "nSlices must be positive")), zMin(0.), zMax(0.), dz(0.) {}
+    : nSlices(positiveCount(n, "nSlices must be positive")), zMin(0.), zMax(0.), dz(0.),
+      binLength(0.) {}
 
-void Slicing::setLimits(double zMin_, double zMax_) {
-    zMin = zMin_;
-    zMax = zMax_;
+void Slicing::reset() {
+    zMin = zMax = dz = binLength = 0.;
+}
+
+void Slicing::analyze(Bunch* bunch, const SourceSummary& summary) {
+    reset();
+    if (nSlices == 1)
+    {
+        // Weighted rms bunch length, centered to avoid cancellation.
+        const Weights weight(bunch);
+        double local = 0., variance = 0.;
+        for (int i = 0, n = bunch->getSize(); i < n; ++i)
+        {
+            const double z = bunch->z(i) - summary.zMean;
+            local += weight(i) * z * z;
+        }
+        ORBIT_MPI_Allreduce(&local, &variance, 1, MPI_DOUBLE, MPI_SUM,
+                            bunch->getMPI_Comm_Local()->comm);
+        const double length = std::sqrt(12.0 * variance / summary.total);
+        if (!std::isfinite(length) || length <= 0.)
+            throw std::invalid_argument("rms bunch length <= 0");
+        zMin = summary.zMin;
+        zMax = summary.zMax;
+        dz = zMax - zMin;
+        binLength = length;
+        return;
+    }
+    if (!(summary.zMax > summary.zMin))
+        throw std::invalid_argument("the longitudinal extent of the bunch must be positive");
+    zMin = summary.zMin;
+    zMax = summary.zMax;
     dz = (zMax - zMin) / nSlices;
+    binLength = dz;
 }
 
 double Slicing::getSliceZ(int index) const {
@@ -98,7 +128,14 @@ Deposit Slicing::deposit(double z) const {
     Deposit d;
     d.slice[0] = d.slice[1] = 0;
     d.frac[0] = d.frac[1] = 0.;
-    if (!(z >= zMin && z <= zMax) || !(dz > 0.))
+    if (!(binLength > 0.))
+        return d;
+    if (nSlices == 1)
+    {
+        d.frac[0] = 1.;  // A uniform beam: the same line density at every z.
+        return d;
+    }
+    if (!(z >= zMin && z <= zMax))
         return d;
     const double u = (z - zMin) / dz - 0.5;
     if (u <= 0.)
@@ -219,26 +256,32 @@ void fit(Bunch* bunch, const std::vector<Deposit>& deposits, std::vector<Ellipse
     for (int k = 0; k < ns; ++k)
         stacks[k].clear();
 
-    // Weighted centroids of each slice.
-    std::vector<double> local(3 * ns, 0.), global(3 * ns);
+    // Weighted centroids of each slice, and the sums of squared weights
+    // that give the effective number of particles (sum w)^2 / sum w^2.
+    std::vector<double> local(4 * ns, 0.), global(4 * ns);
     forEachSource(bunch, deposits, [&](int i, int k, double w) {
-        local[3 * k] += w;
-        local[3 * k + 1] += w * bunch->x(i);
-        local[3 * k + 2] += w * bunch->y(i);
+        local[4 * k] += w;
+        local[4 * k + 1] += w * bunch->x(i);
+        local[4 * k + 2] += w * bunch->y(i);
+        local[4 * k + 3] += w * w;
     });
-    ORBIT_MPI_Allreduce(local.data(), global.data(), 3 * ns, MPI_DOUBLE, MPI_SUM, comm);
+    ORBIT_MPI_Allreduce(local.data(), global.data(), 4 * ns, MPI_DOUBLE, MPI_SUM, comm);
     totals.assign(ns, 0.);
+    std::vector<double> effectiveCount(ns, 0.);
     double total = 0.;
     for (int k = 0; k < ns; ++k)
     {
-        totals[k] = global[3 * k];
+        totals[k] = global[4 * k];
         total += totals[k];
         if (totals[k] > 0.)
         {
-            stacks[k].xCenter = global[3 * k + 1] / totals[k];
-            stacks[k].yCenter = global[3 * k + 2] / totals[k];
+            stacks[k].xCenter = global[4 * k + 1] / totals[k];
+            stacks[k].yCenter = global[4 * k + 2] / totals[k];
+            effectiveCount[k] = totals[k] * totals[k] / global[4 * k + 3];
         }
     }
+    global.resize(3 * ns);
+    local.resize(3 * ns);
     if (total == 0.)
         return;
 
@@ -271,6 +314,7 @@ void fit(Bunch* bunch, const std::vector<Deposit>& deposits, std::vector<Ellipse
 
     // Semi-axes of the rms-equivalent uniform ellipse of each slice.
     std::vector<double> semiA(ns, 0.), semiB(ns, 0.);
+    std::vector<char> usesBunchShape(ns, 0);
     for (int k = 0; k < ns; ++k)
     {
         if (totals[k] == 0.)
@@ -278,12 +322,18 @@ void fit(Bunch* bunch, const std::vector<Deposit>& deposits, std::vector<Ellipse
         double* cov = &global[3 * k];
         for (int j = 0; j < 3; ++j)
             cov[j] /= totals[k];
-        if (!positiveDefinite(cov))
+        // A slice dominated by one or two particles has a rank-deficient
+        // covariance whose rounding noise can still look positive definite,
+        // giving vanishing ellipses and enormous fields.
+        const bool degenerate = effectiveCount[k] < 3. || !positiveDefinite(cov) ||
+                                cov[0] + cov[2] <= 1e-12 * (bunchCov[0] + bunchCov[2]);
+        if (degenerate)
         {
             if (!fallback || !positiveDefinite(bunchCov))
                 throw std::invalid_argument(
                     "the transverse position covariance must be positive definite");
             std::copy(bunchCov, bunchCov + 3, cov);
+            usesBunchShape[k] = 1;
         }
         EllipseStack& s = stacks[k];
         s.angle = 0.5 * std::atan2(2. * cov[1], cov[0] - cov[2]);
@@ -316,9 +366,11 @@ void fit(Bunch* bunch, const std::vector<Deposit>& deposits, std::vector<Ellipse
     forEachSource(bunch, deposits,
                   [&](int i, int k, double) { maxLocal[k] = std::max(maxLocal[k], radius(i, k)); });
     ORBIT_MPI_Allreduce(maxLocal.data(), maxRadius.data(), ns, MPI_DOUBLE, MPI_MAX, comm);
+    // A slice using the bunch shape has too few particles to define a radial
+    // profile; at least the rms-equivalent ellipse keeps its field bounded.
     for (int k = 0; k < ns; ++k)
-        if (!(maxRadius[k] > 0.))
-            maxRadius[k] = 1.;  // All charge at the center: any scale works.
+        if (usesBunchShape[k] || !(maxRadius[k] > 0.))
+            maxRadius[k] = std::max(maxRadius[k], 1.);
 
     std::vector<double> shellLocal(ns * ne, 0.), shell(ns * ne);
     forEachSource(bunch, deposits, [&](int i, int k, double w) {

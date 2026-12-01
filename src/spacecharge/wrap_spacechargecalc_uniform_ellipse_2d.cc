@@ -4,7 +4,6 @@
 #include <new>
 #include <stdexcept>
 
-#include "SpaceChargeCalcUnifEllipse2D.hh"
 #include "SpaceChargeCalcUnifEllipse2DSliceBySlice.hh"
 #include "SpaceChargeCalcUnifEllipse2p5D.hh"
 #include "pyORBIT_Object.hh"
@@ -14,7 +13,6 @@ namespace wrap_spacecharge
 {
 namespace
 {
-typedef SpaceChargeCalcUnifEllipse2D Calc2D;
 typedef SpaceChargeCalcUnifEllipse2p5D Calc2p5D;
 typedef SpaceChargeCalcUnifEllipse2DSliceBySlice CalcSliced;
 
@@ -90,20 +88,10 @@ int reset(pyORBIT_Object* self, Make make)
     return 0;
 }
 
-int init2D(pyORBIT_Object* self, PyObject* args, PyObject* kwds)
-{
-    int n = 1;
-    static const char* names[] = {"nEllipses", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kwds, "|i:SpaceChargeCalcUnifEllipse2D",
-                                     const_cast<char**>(names), &n))
-        return -1;
-    return reset<Calc2D>(self, [n]() { return new Calc2D(n); });
-}
-
-template <class T>
+template <class T, int DefaultSlices>
 int initSliced(pyORBIT_Object* self, PyObject* args, PyObject* kwds)
 {
-    int n = 1, slices = 32;
+    int n = 1, slices = DefaultSlices;
     static const char* names[] = {"nEllipses", "nSlices", NULL};
     if (!PyArg_ParseTupleAndKeywords(args, kwds, "|ii", const_cast<char**>(names), &n, &slices))
         return -1;
@@ -197,23 +185,7 @@ PyObject* calculateField3(PyObject* self, PyObject* args)
     return Py_BuildValue("(dd)", ex, ey);
 }
 
-// ---------------------------------------------------------------- 2D
-
-PyObject* calculateField2D(PyObject* self, PyObject* args)
-{
-    double x, y, ex, ey;
-    if (!PyArg_ParseTuple(args, "dd:calculateField", &x, &y))
-        return NULL;
-    if (!std::isfinite(x) || !std::isfinite(y))
-    {
-        PyErr_SetString(PyExc_ValueError, "field coordinates must be finite");
-        return NULL;
-    }
-    calculator<Calc2D>(self)->calculateField(x, y, ex, ey);
-    return Py_BuildValue("(dd)", ex, ey);
-}
-
-// Shared by the 2D and 2.5D calculators, which fit one transverse shape.
+// The 2.5D calculator fits one transverse shape.
 template <class T>
 PyObject* getEllipseParameters1(PyObject* self, PyObject* args)
 {
@@ -290,19 +262,6 @@ PyObject* getSliceZ(PyObject* self, PyObject* args)
 const char* trackDoc = "trackBunch(bunch, length): apply transverse kicks; lengths in metres.";
 const char* analysisDoc = "bunchAnalysis(bunch): fit without kicking.";
 
-PyMethodDef methods2D[] = {
-    {"trackBunch", trackBunch<Calc2D>, METH_VARARGS, trackDoc},
-    {"bunchAnalysis", bunchAnalysis<Calc2D>, METH_VARARGS, analysisDoc},
-    {"calculateField", calculateField2D, METH_VARARGS,
-     "calculateField(dx, dy): normalized field in lab axes, relative to the centroid."},
-    {"getNEllipses", getNEllipses<Calc2D>, METH_NOARGS, "Return the number of fitted ellipses."},
-    {"getEllipseParameters", getEllipseParameters1<Calc2D>, METH_VARARGS,
-     "getEllipseParameters(i): (a, b, signed particle line density) in the principal frame."},
-    {"getCenter", getCenter1<Calc2D>, METH_NOARGS, "Return the fitted transverse centroid (x, y)."},
-    {"getAngle", getAngle1<Calc2D>, METH_NOARGS,
-     "Return the major-axis angle from lab x in radians."},
-    {NULL, NULL, 0, NULL}};
-
 PyMethodDef methods2p5D[] = {
     {"trackBunch", trackBunch<Calc2p5D>, METH_VARARGS, trackDoc},
     {"bunchAnalysis", bunchAnalysis<Calc2p5D>, METH_VARARGS, analysisDoc},
@@ -344,7 +303,6 @@ PyMethodDef methodsSliced[] = {
      "getAngle(slice): major-axis angle of the slice from lab x in radians."},
     {NULL, NULL, 0, NULL}};
 
-PyTypeObject type2D = {PyVarObject_HEAD_INIT(NULL, 0)};
 PyTypeObject type2p5D = {PyVarObject_HEAD_INIT(NULL, 0)};
 PyTypeObject typeSliced = {PyVarObject_HEAD_INIT(NULL, 0)};
 
@@ -369,22 +327,18 @@ void addType(PyObject* module, PyTypeObject& type, const char* name, const char*
 
 void initSpaceChargeCalcUniformEllipse2D(PyObject* module)
 {
-    addType<Calc2D>(module, type2D, "SpaceChargeCalcUnifEllipse2D",
-                    "orbit.core.spacecharge.SpaceChargeCalcUnifEllipse2D",
-                    "Free-space uniform-ellipse transverse space charge solver with line density "
-                    "total/(sqrt(12)*rms(z)); SpaceChargeCalcUnifEllipse2D(nEllipses=1).",
-                    reinterpret_cast<initproc>(init2D), methods2D);
     addType<Calc2p5D>(module, type2p5D, "SpaceChargeCalcUnifEllipse2p5D",
                       "orbit.core.spacecharge.SpaceChargeCalcUnifEllipse2p5D",
                       "Free-space 2.5D uniform-ellipse space charge solver: one transverse fit, "
-                      "kicks weighted by the binned line density; "
-                      "SpaceChargeCalcUnifEllipse2p5D(nEllipses=1, nSlices=32).",
-                      reinterpret_cast<initproc>(initSliced<Calc2p5D>), methods2p5D);
+                      "kicks weighted by the binned line density. nSlices=1 uses the constant "
+                      "line density total/(sqrt(12)*rms(z)), the 2D model; "
+                      "SpaceChargeCalcUnifEllipse2p5D(nEllipses=1, nSlices=1).",
+                      reinterpret_cast<initproc>(initSliced<Calc2p5D, 1>), methods2p5D);
     addType<CalcSliced>(module, typeSliced, "SpaceChargeCalcUnifEllipse2DSliceBySlice",
                         "orbit.core.spacecharge.SpaceChargeCalcUnifEllipse2DSliceBySlice",
                         "Free-space slice-by-slice uniform-ellipse space charge solver: one "
                         "transverse fit per longitudinal slice; "
                         "SpaceChargeCalcUnifEllipse2DSliceBySlice(nEllipses=1, nSlices=32).",
-                        reinterpret_cast<initproc>(initSliced<CalcSliced>), methodsSliced);
+                        reinterpret_cast<initproc>(initSliced<CalcSliced, 32>), methodsSliced);
 }
 } // namespace wrap_spacecharge

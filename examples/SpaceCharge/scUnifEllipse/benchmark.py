@@ -1,4 +1,7 @@
-"""Benchmark 2D uniform ellipse space charge solver.
+"""Benchmark the uniform-ellipse space charge solvers.
+
+The 2D model is SpaceChargeCalcUnifEllipse2p5D with one longitudinal bin, its
+default: a constant line density total/(sqrt(12)*rms(z)).
 
 One ellipse: track KV distribution through drift and compare full envelope
 history with KV equations.
@@ -22,7 +25,6 @@ from orbit.core.spacecharge import Grid2D
 from orbit.core.spacecharge import PoissonSolverFFT2D
 from orbit.core.spacecharge import SpaceChargeCalc2p5D
 from orbit.core.spacecharge import SpaceChargeCalcSliceBySlice2D
-from orbit.core.spacecharge import SpaceChargeCalcUnifEllipse2D
 from orbit.core.spacecharge import SpaceChargeCalcUnifEllipse2DSliceBySlice
 from orbit.core.spacecharge import SpaceChargeCalcUnifEllipse2p5D
 
@@ -82,7 +84,7 @@ def kv_benchmark(steps: int = 200) -> dict:
     )
     if not exact.success:
         raise RuntimeError(exact.message)
-    calculator = SpaceChargeCalcUnifEllipse2D(1)
+    calculator = SpaceChargeCalcUnifEllipse2p5D(1)
     history = [[a0, b0]]
     ds = positions[1]
 
@@ -154,12 +156,12 @@ def pic_benchmark(ellipse_counts: list[int] = [1, 4, 16, 64], grid_size: int = 2
     )
     results = []
     for count in ellipse_counts:
-        calculator = SpaceChargeCalcUnifEllipse2D(count)
+        calculator = SpaceChargeCalcUnifEllipse2p5D(count)
         for i in range(bunch.getSize()):
             bunch.xp(i, 0.0)
             bunch.yp(i, 0.0)
         calculator.trackBunch(bunch, kick_length)
-        fields = np.array([calculator.calculateField(*p) for p in points])
+        fields = np.array([calculator.calculateField(*p, 0.0) for p in points])
         kicks = np.array([(bunch.xp(int(i)), bunch.yp(int(i))) for i in indices])
         results.append(
             {

@@ -10,15 +10,18 @@
 /** Free-space 2.5D uniform-ellipse space charge.
 
     The transverse shape is a set of nested uniform ellipses fitted to the
-    whole bunch, as in SpaceChargeCalcUnifEllipse2D. Each particle's
-    transverse kick is weighted by the longitudinal line density at its z,
-    found on nSlices uniform bins between the extrema of the charged particles,
-    as in SpaceChargeCalc2p5D. Only transverse momenta are kicked. */
+    whole bunch. Each particle's transverse kick is weighted by the
+    longitudinal line density at its z, found on nSlices uniform bins between
+    the extrema of the charged particles, as in SpaceChargeCalc2p5D.
+
+    With nSlices = 1 (the default) the line density is the constant
+    total/(sqrt(12)*rms(z)) at every z: the 2D uniform-ellipse model.
+    Only transverse momenta are kicked. */
 class SpaceChargeCalcUnifEllipse2p5D : public OrbitUtils::CppPyWrapper
 {
 
 public:
-    explicit SpaceChargeCalcUnifEllipse2p5D(int nEllipses = 1, int nSlices = 32);
+    explicit SpaceChargeCalcUnifEllipse2p5D(int nEllipses = 1, int nSlices = 1);
 
     void trackBunch(Bunch* bunch, double length);
 

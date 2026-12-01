@@ -173,7 +173,6 @@ sources = files([
 	'mpi/wrap_mpi_group.cc',
 	'spacecharge/PoissonSolverFFT3D.cc',
 	'spacecharge/SpaceChargeCalcUnifEllipse.cc',
-	'spacecharge/SpaceChargeCalcUnifEllipse2D.cc',
 	'spacecharge/SpaceChargeCalcUnifEllipse2p5D.cc',
 	'spacecharge/SpaceChargeCalcUnifEllipse2DSliceBySlice.cc',
 	'spacecharge/UnifEllipse2D.cc',

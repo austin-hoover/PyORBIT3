@@ -15,7 +15,8 @@
     with shell charges in macro-particles per metre. Particles share their
     charge between the two nearest slice centers (cloud in cell) and their
     field is interpolated with the same weights. A slice whose covariance is
-    singular uses the covariance of the whole bunch. Only transverse momenta
+    singular uses the covariance of the whole bunch. With nSlices = 1 this
+    is SpaceChargeCalcUnifEllipse2p5D with one bin. Only transverse momenta
     are kicked. */
 class SpaceChargeCalcUnifEllipse2DSliceBySlice : public OrbitUtils::CppPyWrapper
 {

@@ -16,13 +16,11 @@ void SpaceChargeCalcUnifEllipse2DSliceBySlice::bunchAnalysis(Bunch* bunch)
 {
     for (size_t k = 0; k < stacks.size(); ++k)
         stacks[k].clear();
-    slicing.setLimits(0., 0.);
+    slicing.reset();
     const unif_ellipse_2d::SourceSummary summary = unif_ellipse_2d::summarizeSources(bunch);
     if (summary.total == 0.)
         return;
-    if (!(summary.zMax > summary.zMin))
-        throw std::invalid_argument("the longitudinal extent of the bunch must be positive");
-    slicing.setLimits(summary.zMin, summary.zMax);
+    slicing.analyze(bunch, summary);
 
     const int count = bunch->getSize();
     deposits.resize(count);
@@ -35,11 +33,11 @@ void SpaceChargeCalcUnifEllipse2DSliceBySlice::bunchAnalysis(Bunch* bunch)
     }
     catch (...)
     {
-        slicing.setLimits(0., 0.);
+        slicing.reset();
         throw;
     }
     for (size_t k = 0; k < stacks.size(); ++k)
-        stacks[k].scaleCharge(1. / slicing.dz);
+        stacks[k].scaleCharge(1. / slicing.binLength);
 }
 
 double SpaceChargeCalcUnifEllipse2DSliceBySlice::getLineDensity(double z) const

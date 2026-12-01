@@ -10,7 +10,6 @@ np = pytest.importorskip("numpy")
 
 from orbit.core.bunch import Bunch
 from orbit.core.spacecharge import (
-    SpaceChargeCalcUnifEllipse2D,
     SpaceChargeCalcUnifEllipse2DSliceBySlice,
     SpaceChargeCalcUnifEllipse2p5D,
 )
@@ -63,7 +62,7 @@ def slice_centers(calculator):
 
 
 @pytest.mark.parametrize("solver", SOLVERS)
-@pytest.mark.parametrize("slices", [1, 2, 7])
+@pytest.mark.parametrize("slices", [2, 7])
 def test_line_density_conserves_charge(solver, slices):
     rng = np.random.default_rng(3)
     z = rng.normal(size=500) * 0.2 + 3.0
@@ -100,26 +99,23 @@ def test_gaussian_line_density():
 
 
 @pytest.mark.parametrize("ellipses", [1, 5])
-def test_2p5d_is_2d_shape_times_line_density(ellipses):
+def test_2p5d_is_one_shape_times_line_density(ellipses):
     xy = uniform_disk(angle=0.4, center=(0.02, -0.01))
     rng = np.random.default_rng(1)
     z = rng.uniform(-0.5, 1.0, size=40)
     weights = rng.uniform(0.2, 1.0, size=z.size)
     bunch = tensor_bunch(xy, z, weights)
-    two_d = SpaceChargeCalcUnifEllipse2D(ellipses)
-    two_d.bunchAnalysis(bunch)
+    one_bin = SpaceChargeCalcUnifEllipse2p5D(ellipses)
+    one_bin.bunchAnalysis(bunch)
     calculator = SpaceChargeCalcUnifEllipse2p5D(ellipses, 8)
     calculator.bunchAnalysis(bunch)
-    assert calculator.getCenter() == pytest.approx(two_d.getCenter(), abs=1e-15)
-    assert calculator.getAngle() == pytest.approx(two_d.getAngle(), abs=1e-13)
-    total_2d = sum(two_d.getEllipseParameters(i)[2] for i in range(ellipses))
+    # The transverse fit does not depend on the longitudinal binning.
+    assert calculator.getCenter() == one_bin.getCenter()
+    assert calculator.getAngle() == one_bin.getAngle()
     for i in range(ellipses):
-        a, b, fraction = calculator.getEllipseParameters(i)
-        a2, b2, q2 = two_d.getEllipseParameters(i)
-        assert (a, b, fraction) == pytest.approx((a2, b2, q2 / total_2d), rel=1e-12)
-    xc, yc = calculator.getCenter()
+        assert calculator.getEllipseParameters(i) == one_bin.getEllipseParameters(i)
     for x, y, zz in [(0.021, -0.012, 0.1), (0.05, 0.02, -0.4), (0.0, 0.0, 0.93)]:
-        expected = np.array(two_d.calculateField(x - xc, y - yc)) / total_2d
+        expected = np.array(one_bin.calculateField(x, y, zz)) / one_bin.getLineDensity(zz)
         expected *= calculator.getLineDensity(zz)
         np.testing.assert_allclose(calculator.calculateField(x, y, zz), expected, rtol=1e-12)
 
@@ -202,6 +198,23 @@ def test_slice_by_slice_reduces_to_2p5d_for_uncorrelated_beam(ellipses):
             sliced.calculateField(x, y, zz), projected.calculateField(x, y, zz),
             rtol=1e-9, atol=1e-3,
         )
+
+
+@pytest.mark.parametrize("solver", SOLVERS)
+def test_one_bin_uses_rms_equivalent_length_everywhere(solver):
+    # Gaussian current: the rms-equivalent length sqrt(12)*rms(z) is far
+    # shorter than the extent between the extrema.
+    from statistics import NormalDist
+
+    count, sigma = 2000, 0.05
+    z = np.array([sigma * NormalDist().inv_cdf((i + 0.5) / count) for i in range(count)])
+    bunch = tensor_bunch(uniform_disk(rings=2, spokes=4), z)
+    calculator = solver(2, 1)
+    calculator.bunchAnalysis(bunch)
+    expected = 1e11 / (math.sqrt(12) * z.std())
+    for zz in (0.0, z.max(), 10 * z.max()):
+        assert calculator.getLineDensity(zz) == pytest.approx(expected, rel=1e-12)
+        assert calculator.calculateField(0.003, 0.001, zz) == calculator.calculateField(0.003, 0.001, 0.0)
 
 
 def test_one_slice_matches_2p5d_with_one_bin():
@@ -317,7 +330,8 @@ def test_invalid_inputs(solver):
             solver(*args)
     calculator = solver(2, 4)
     assert (calculator.getNEllipses(), calculator.getNSlices()) == (2, 4)
-    assert (solver().getNEllipses(), solver().getNSlices()) == (1, 32)
+    defaults = (1, 1) if solver is SpaceChargeCalcUnifEllipse2p5D else (1, 32)
+    assert (solver().getNEllipses(), solver().getNSlices()) == defaults
     with pytest.raises(ValueError):  # zero longitudinal extent
         calculator.bunchAnalysis(tensor_bunch(uniform_disk(), [0.2]))
     for z in [float("nan"), float("inf")]:
@@ -360,13 +374,10 @@ def test_lattice_insertion():
     from orbit.teapot import TEAPOT_Lattice, DriftTEAPOT
     from orbit.space_charge.sc2p5d import setSC2p5DAccNodes
     from orbit.space_charge.sc2dslicebyslice import setSC2DSliceBySliceAccNodes
-    from orbit.space_charge.sc2d import setUniformEllipses2DSCAccNodes
 
     for solver, insert in [
         (SpaceChargeCalcUnifEllipse2p5D, setSC2p5DAccNodes),
         (SpaceChargeCalcUnifEllipse2DSliceBySlice, setSC2DSliceBySliceAccNodes),
-        (SpaceChargeCalcUnifEllipse2p5D, setUniformEllipses2DSCAccNodes),
-        (SpaceChargeCalcUnifEllipse2DSliceBySlice, setUniformEllipses2DSCAccNodes),
     ]:
         lattice = TEAPOT_Lattice()
         drift = DriftTEAPOT("drift")
@@ -444,3 +455,24 @@ def test_longitudinal_pic_benchmark(benchmarks):
     assert errors["slice_by_slice"] < 0.04
     # ... and the models differ, since the transverse size depends on z.
     assert result["relative_rms_kick_difference_2p5D_vs_slice_by_slice"] > 0.07
+
+
+def test_tail_slices_dominated_by_one_particle_stay_bounded():
+    # Regression: an end slice holding one distant tail particle has a
+    # covariance made of rounding noise, (x - (w*x)/w)^2 ~ ulp^2, which need
+    # not be exactly singular. It must use the bunch covariance rather than
+    # ellipses ~1e-19 m wide with enormous fields.
+    rng = np.random.default_rng(42)
+    core = np.column_stack((rng.normal(size=(4000, 2)) * 0.002, rng.normal(size=4000)))
+    tail = [(-0.0005564925056889931, -0.0038564859885106455, -12.0)]
+    bunch = make_bunch(np.concatenate((core, tail)))
+    bunch.macroSize(5e11 / 50000)
+    sliced = SpaceChargeCalcUnifEllipse2DSliceBySlice(16, 16)
+    projected = SpaceChargeCalcUnifEllipse2p5D(16, 16)
+    sliced.bunchAnalysis(bunch)
+    projected.bunchAnalysis(bunch)
+    points = np.concatenate((core, tail))
+    fields = np.array([sliced.calculateField(*p) for p in points])
+    reference = np.array([projected.calculateField(*p) for p in points])
+    assert np.isfinite(fields).all()
+    assert np.abs(fields).max() < 3 * np.abs(reference).max()
