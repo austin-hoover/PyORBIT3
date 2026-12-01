@@ -5,6 +5,10 @@ history with KV equations.
 
 Multiple ellipses: compare fields and kicks with free-space FFT PIC for a
 truncated elliptical Gaussian.
+
+Longitudinal variation: compare the 2.5D and slice-by-slice ellipse solvers
+with the 2.5D and slice-by-slice PIC solvers for a Gaussian bunch whose
+horizontal size depends on z.
 """
 
 import json
@@ -16,7 +20,11 @@ import scipy.integrate
 from orbit.core.bunch import Bunch
 from orbit.core.spacecharge import Grid2D
 from orbit.core.spacecharge import PoissonSolverFFT2D
+from orbit.core.spacecharge import SpaceChargeCalc2p5D
+from orbit.core.spacecharge import SpaceChargeCalcSliceBySlice2D
 from orbit.core.spacecharge import SpaceChargeCalcUnifEllipse2D
+from orbit.core.spacecharge import SpaceChargeCalcUnifEllipse2DSliceBySlice
+from orbit.core.spacecharge import SpaceChargeCalcUnifEllipse2p5D
 
 
 def make_bunch(particles: np.ndarray, intensity: float = 2.0e12) -> Bunch:
@@ -167,8 +175,57 @@ def pic_benchmark(ellipse_counts: list[int] = [1, 4, 16, 64], grid_size: int = 2
     return {"grid_size": grid_size, "particles": bunch.getSize(), "results": results}
 
 
+def longitudinal_pic_benchmark(
+    particles: int = 100000, slices: int = 16, ellipses: int = 16, grid_size: int = 128
+) -> dict:
+    # Truncated Gaussian in all planes; sigma_x grows linearly with z, so
+    # the slice-by-slice and 2.5D models differ.
+    rng = np.random.default_rng(1)
+    sigma_z = 0.05
+    z = np.clip(rng.normal(size=particles), -3, 3) * sigma_z
+    u = np.clip(rng.normal(size=(particles, 2)), -4, 4)
+    x = u[:, 0] * 0.003 * (1 + 0.2 * z / sigma_z)
+    y = u[:, 1] * 0.002
+    source = Bunch()
+    source.getSyncParticle().kinEnergy(0.2)
+    source.macroSize(1.0e11 / particles)
+    for i in range(particles):
+        source.addParticle(x[i], 0, y[i], 0, z[i], 0)
+    probes = np.arange(0, particles, 41)
+
+    def kicks(calculator):
+        bunch = Bunch()
+        source.copyBunchTo(bunch)
+        calculator.trackBunch(bunch, 0.1)
+        return np.array([(bunch.xp(int(i)), bunch.yp(int(i))) for i in probes])
+
+    result = {
+        "2p5D": (
+            kicks(SpaceChargeCalcUnifEllipse2p5D(ellipses, slices)),
+            kicks(SpaceChargeCalc2p5D(grid_size, grid_size, slices)),
+        ),
+        "slice_by_slice": (
+            kicks(SpaceChargeCalcUnifEllipse2DSliceBySlice(ellipses, slices)),
+            kicks(SpaceChargeCalcSliceBySlice2D(grid_size, grid_size, slices)),
+        ),
+    }
+    def error(a, b):
+        return float(np.linalg.norm(a - b) / np.linalg.norm(b))
+
+    return {
+        "particles": particles,
+        "slices": slices,
+        "ellipses": ellipses,
+        "relative_rms_kick_error": {k: error(*v) for k, v in result.items()},
+        "relative_rms_kick_difference_2p5D_vs_slice_by_slice": error(
+            result["2p5D"][0], result["slice_by_slice"][0]
+        ),
+    }
+
+
 if __name__ == "__main__":
     results = {}
     results["kv"] = kv_benchmark()
     results["pic"] = pic_benchmark()
+    results["longitudinal_pic"] = longitudinal_pic_benchmark()
     print(json.dumps(results, indent=2))

@@ -5,7 +5,10 @@
 
 #include "Bunch.hh"
 #include "CppPyWrapper.hh"
+#include "UnifEllipse2D.hh"
 
+/** Free-space transverse space charge of nested uniform ellipses fitted to
+    the whole bunch, with a constant line density total/(sqrt(12)*rms(z)). */
 class SpaceChargeCalcUnifEllipse2D : public OrbitUtils::CppPyWrapper
 {
 
@@ -16,6 +19,7 @@ public:
 
     void bunchAnalysis(Bunch* bunch);
 
+    /** Field at (x, y) relative to the fitted centroid. */
     void calculateField(double x, double y, double& ex, double& ey) const;
 
     int getNEllipses() const;
@@ -27,19 +31,7 @@ public:
     double getAngle() const;
 
 private:
-    struct Ellipse
-    {
-        double a;
-        double b;
-        double q;
-        Ellipse() : a(0.0), b(0.0), q(0.0) {}
-    };
-    std::vector<Ellipse> ellipses;
-    double xCenter;
-    double yCenter;
-    double angle;
-    double cosAngle;
-    double sinAngle;
+    unif_ellipse_2d::EllipseStack stack;
 };
 
 #endif
